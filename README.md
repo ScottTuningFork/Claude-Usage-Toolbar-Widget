@@ -80,3 +80,7 @@ It asks for the same usage figures Claude Code's `/usage` command shows
 change on Anthropic's side may need an update here; the widget then shows "Usage read failed".
 
 The Claude desktop app's own sign-in is stored encrypted, which is why the CLI sign-in is needed.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
