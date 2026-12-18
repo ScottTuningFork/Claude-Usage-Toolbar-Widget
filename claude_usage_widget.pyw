@@ -219,14 +219,51 @@ def taskbar_rect():
         return None
 
 
-def force_topmost(widget):
-    """Put the window back above the taskbar (which is topmost too)."""
+_u32 = ctypes.windll.user32
+_u32.GetAncestor.restype = wt.HWND
+_u32.GetAncestor.argtypes = [wt.HWND, wt.UINT]
+_u32.GetWindow.restype = wt.HWND
+_u32.GetWindow.argtypes = [wt.HWND, wt.UINT]
+_u32.FindWindowW.restype = wt.HWND
+_u32.FindWindowW.argtypes = [wt.LPCWSTR, wt.LPCWSTR]
+
+
+def single_instance():
+    """True if no other copy is running (holds a named mutex for life)."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.restype = wt.HANDLE
+    single_instance.handle = k32.CreateMutexW(None, False, "Local\\ClaudeUsageWidget")
+    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
+def covered_by_taskbar(widget):
+    """True when the taskbar sits above this window in the stacking order.
+    On Windows 11 the taskbar comes forward whenever it is clicked, and
+    SetWindowPos(HWND_TOPMOST) from a background app no longer lifts a window
+    back over it."""
     try:
-        u = ctypes.windll.user32
-        hwnd = u.GetAncestor(widget.winfo_id(), 2)  # GA_ROOT
-        # HWND_TOPMOST, SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE|SWP_NOOWNERZORDER
-        u.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200)
+        tray = _u32.FindWindowW("Shell_TrayWnd", None)
+        if not tray:
+            return False
+        h = _u32.GetAncestor(widget.winfo_id(), 2)  # GA_ROOT
+        for _ in range(500):                         # walk up towards the top
+            h = _u32.GetWindow(h, 3)                 # GW_HWNDPREV
+            if not h:
+                return False
+            if h == tray:
+                return True
     except Exception:
+        pass
+    return False
+
+
+def lift_over_taskbar(widget):
+    """Re-show the window: a freshly shown topmost window goes on top of
+    everything, taskbar included, without taking keyboard focus."""
+    if covered_by_taskbar(widget):
+        widget.withdraw()
+        widget.update_idletasks()
+        widget.deiconify()
         widget.attributes("-topmost", True)
 
 
@@ -374,10 +411,9 @@ class Widget:
         self.root.after(15000, self._tick)
 
     def _keep_on_top(self):
-        force_topmost(self.root)
-        if self.tip:
-            force_topmost(self.tip)
-        self.root.after(1500 if self.mode == "strip" else 5000, self._keep_on_top)
+        if self.mode == "strip" and not self.tip:
+            lift_over_taskbar(self.root)
+        self.root.after(1000, self._keep_on_top)
 
     # ---- drawing
     def draw(self):
@@ -496,7 +532,7 @@ class Widget:
         tb = taskbar_rect()
         y = ry + self.root.winfo_height() + px(6) if tb and tb[4] == 1 else ry - th - px(10)
         self.tip.geometry(f"+{rx}+{y}")
-        force_topmost(self.tip)
+        self.tip.lift()
 
     def _hide_tip(self):
         if self.tip:
@@ -508,4 +544,5 @@ class Widget:
 
 
 if __name__ == "__main__":
-    Widget().run()
+    if single_instance():   # a second launch quietly does nothing
+        Widget().run()
