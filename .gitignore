@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+.claude-usage-widget.json
+.credentials.json
