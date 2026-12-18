@@ -1,0 +1,70 @@
+CLAUDE USAGE WIDGET
+===================
+
+Shows your Claude plan usage on the Windows taskbar:
+
+    5h 2h19m 27%    Week 6d7h 7%    Fable 8%
+
+  5h    = the 5-hour limit, with the time until it resets
+  Week  = the weekly limit, with the time until it resets
+  Then any per-model weekly limits your plan has.
+
+Bars are blue, turn amber at 70% and red at 85%.
+
+Needs: Windows 10 or 11 and a Claude subscription (Pro, Max, Team or
+Enterprise). Nothing else to install first.
+
+
+INSTALL
+-------
+1. Unzip this folder somewhere (for example your Desktop).
+   Run it from the unzipped folder, not from inside the zip.
+
+2. Double-click  Install.cmd
+
+   If Windows shows "Windows protected your PC", click
+   "More info", then "Run anyway". (The program isn't signed with a
+   paid certificate, so Windows warns about it.)
+
+3. The installer checks for Claude Code, Anthropic's command-line tool.
+   The widget reads your usage through its sign-in.
+   If it isn't installed, answer Y and it installs it from claude.ai.
+
+4. Claude Code then opens in the window. Type
+
+       /login
+
+   press Enter, choose your Claude account and finish signing in in the
+   browser. When it says you are logged in, type
+
+       /exit
+
+   and press Enter.
+
+5. The widget appears in the middle of your taskbar and starts with
+   Windows from now on. You can delete the unzipped folder.
+
+
+USING IT
+--------
+  Drag it sideways     move it along the taskbar (remembered)
+  Double-click         put it back in the middle
+  Hover                reset times and when it last updated
+  Right-click          Refresh, switch to a box in the top-left corner, Quit
+
+It updates every 3 minutes. An amber ! means the last update failed
+(for example no internet); it keeps showing the last numbers.
+
+Quit it by mistake? Start menu > Claude Usage Widget.
+
+
+REMOVE
+------
+Start menu > Uninstall Claude Usage Widget.
+(Claude Code stays installed; remove it separately if you want.)
+
+
+IF IT SAYS "No CLI sign-in"
+---------------------------
+Open PowerShell, type  claude  and press Enter, then  /login  as in
+step 4. Then right-click the widget and choose Refresh.

@@ -42,6 +42,25 @@ Put a shortcut in your Startup folder (`Win+R`, `shell:startup`) with the target
 pythonw.exe "C:\path\to\claude_usage_widget.pyw"
 ```
 
+## Installer for people without Python
+
+`build_installer.ps1` makes `dist\Claude Usage Widget Installer.zip`: the widget as a standalone
+exe (PyInstaller) plus the files in `installer\`. The person unzips it and double-clicks
+`Install.cmd`, which:
+
+- copies the exe to `%LOCALAPPDATA%\Programs\Claude Usage Widget` (no admin rights needed)
+- adds shortcuts to start it with Windows, reopen it from the Start menu, and uninstall it
+- installs Claude Code from claude.ai if it is missing (asks first), then opens it for `/login`
+- starts the widget
+
+`installer\READ ME FIRST.txt` walks them through it, including the "Windows protected your PC"
+warning that appears because the exe is not code-signed.
+
+```powershell
+python -m pip install pyinstaller
+powershell -ExecutionPolicy Bypass -File build_installer.ps1
+```
+
 ## Using it
 
 | Action | Strip (taskbar) | Box (top-left) |
