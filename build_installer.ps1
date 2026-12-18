@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File build_installer.ps1 [-Out <zip path>]
 #
 # Needs Python with PyInstaller (python -m pip install pyinstaller).
-# Default output: dist\Claude Usage Widget Installer.zip in this folder.
+# Default output: Claude Usage Widget Installer.zip in this folder (git ignores it).
 
 param([string]$Out)
 
@@ -13,7 +13,7 @@ $root  = Split-Path -Parent $MyInvocation.MyCommand.Path
 # build outside the repo: sync tools such as Dropbox lock the exe mid-write
 $build = Join-Path ([IO.Path]::GetTempPath()) 'claude-usage-widget-build'
 $stage = Join-Path $build 'Claude Usage Widget'
-if (-not $Out) { $Out = Join-Path $root 'dist\Claude Usage Widget Installer.zip' }
+if (-not $Out) { $Out = Join-Path $root 'Claude Usage Widget Installer.zip' }
 
 Remove-Item $build -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force (Join-Path $build 'pyi') | Out-Null

@@ -44,7 +44,7 @@ pythonw.exe "C:\path\to\claude_usage_widget.pyw"
 
 ## Installer for people without Python
 
-`build_installer.ps1` makes `dist\Claude Usage Widget Installer.zip`: the widget as a standalone
+`build_installer.ps1` makes `Claude Usage Widget Installer.zip` in this folder: the widget as a standalone
 exe (PyInstaller) plus the files in `installer\`. The person unzips it and double-clicks
 `Install.cmd`, which:
 
