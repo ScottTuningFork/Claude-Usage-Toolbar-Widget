@@ -17,6 +17,8 @@ import ctypes
 import ctypes.wintypes as wt
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 import tkinter as tk
@@ -125,6 +127,24 @@ def limits_rows(data):
     return rows
 
 
+# ---------------------------------------------------------------- log
+LOG_PATH = os.path.join(os.path.expanduser("~"), ".claude-usage-widget.log")
+
+
+def log(msg):
+    """One line to the log; the log is cut back when it passes 200 kB."""
+    try:
+        if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > 200_000:
+            with open(LOG_PATH, "r", encoding="utf-8", errors="replace") as f:
+                tail = f.readlines()[-200:]
+            with open(LOG_PATH, "w", encoding="utf-8") as f:
+                f.writelines(tail)
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} [{os.getpid()}] {msg}\n")
+    except OSError:
+        pass
+
+
 # ---------------------------------------------------------------- settings
 def load_settings():
     try:
@@ -157,7 +177,8 @@ def save_creds(data):
 
 def post_json(url, body):
     req = urllib.request.Request(url, data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"},
+                                 headers={"Content-Type": "application/json",
+                                          "User-Agent": "claude-usage-widget"},
                                  method="POST")
     with urllib.request.urlopen(req, timeout=20) as r:
         return json.load(r)
@@ -207,14 +228,25 @@ class APPBARDATA(ctypes.Structure):
 
 def taskbar_rect():
     """(left, top, right, bottom, edge) of the primary taskbar, or None.
-    edge: 0 left, 1 top, 2 right, 3 bottom."""
+    edge: 0 left, 1 top, 2 right, 3 bottom.
+
+    Reads the taskbar window's rectangle directly. (SHAppBarMessage sends a
+    message to Explorer and waits for it, which froze the widget when
+    Explorer was busy coming out of sleep.)"""
     try:
-        d = APPBARDATA()
-        d.cbSize = ctypes.sizeof(d)
-        if not ctypes.windll.shell32.SHAppBarMessage(5, ctypes.byref(d)):
+        u = ctypes.windll.user32
+        tray = _u32.FindWindowW("Shell_TrayWnd", None)
+        if not tray:
             return None
-        r = d.rc
-        return r.left, r.top, r.right, r.bottom, d.uEdge
+        r = wt.RECT()
+        if not u.GetWindowRect(tray, ctypes.byref(r)):
+            return None
+        sw, sh = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+        if r.right - r.left >= r.bottom - r.top:          # horizontal bar
+            edge = 1 if r.top <= 0 and r.bottom < sh // 2 else 3
+        else:                                             # vertical bar
+            edge = 0 if r.left <= 0 and r.right < sw // 2 else 2
+        return r.left, r.top, r.right, r.bottom, edge
     except Exception:
         return None
 
@@ -281,6 +313,8 @@ class Widget:
         self.canvas.pack()
         self.rows, self.status, self.updated = [], "Loading…", None
         self._last_try = 0
+        self._busy = False     # a fetch is running on the worker thread
+        self._fresh = False    # the worker has new data for the main loop
         self.moved = False
         self.tip = None
 
@@ -377,9 +411,21 @@ class Widget:
     # ---- data
     def fetch(self):
         self._last_try = time.time()
+        if self._busy:
+            return
+        self._busy = True
         threading.Thread(target=self._fetch, daemon=True).start()
 
     def _fetch(self):
+        # Runs on a worker thread: it must never call Tk. It only sets plain
+        # attributes; the main loop sees self._fresh and redraws.
+        try:
+            self._fetch_inner()
+        finally:
+            self._busy = False
+            self._fresh = True
+
+    def _fetch_inner(self):
         try:
             data = get_usage()
             rows = limits_rows(data)
@@ -396,7 +442,7 @@ class Widget:
             self.status = f"Usage read failed: HTTP {e.code}"
         except Exception as e:  # network down etc.
             self.status = f"Usage read failed: {type(e).__name__}"
-        self.root.after(0, self._redraw)
+            log(f"usage read failed: {e!r}")
 
     def _redraw(self):
         self.draw()
@@ -405,15 +451,29 @@ class Widget:
             self._show_tip()
 
     def _tick(self):
-        self._redraw()
-        if time.time() - self._last_try >= POLL_S:
-            self.fetch()
-        self.root.after(15000, self._tick)
+        # every 15 s: redraw countdowns, fetch when due. Always reschedules,
+        # even if something in here raises, so the loop can never stop.
+        try:
+            self._redraw()
+            if time.time() - self._last_try >= POLL_S:
+                self.fetch()
+        except Exception as e:
+            log(f"tick error: {e!r}")
+        finally:
+            self.root.after(15000, self._tick)
 
     def _keep_on_top(self):
-        if self.mode == "strip" and not self.tip:
-            lift_over_taskbar(self.root)
-        self.root.after(1000, self._keep_on_top)
+        # every 1 s: pick up fresh data from the worker, stay over the taskbar
+        try:
+            if self._fresh:
+                self._fresh = False
+                self._redraw()
+            if self.mode == "strip" and not self.tip:
+                lift_over_taskbar(self.root)
+        except Exception as e:
+            log(f"keep-on-top error: {e!r}")
+        finally:
+            self.root.after(1000, self._keep_on_top)
 
     # ---- drawing
     def draw(self):
@@ -471,7 +531,7 @@ class Widget:
             # 5h and Week columns are wider to hold their reset countdowns;
             # the per-model columns are narrower (Fable resets with Week);
             # a countdown that would touch its percentage is left off
-            col_w = {"5-hour": px(90), "Weekly": px(90)}.get(name, px(58))
+            col_w = {"5-hour": px(92), "Weekly": px(106)}.get(name, px(66))
             ty = mid - px(4)
             lid = c.create_text(x, ty, anchor="sw", text=short_label(name), fill=DIM,
                                 font=("Segoe UI", 9))
@@ -543,6 +603,42 @@ class Widget:
         self.root.mainloop()
 
 
+def supervise():
+    """Run the widget as a child process and start it again if it dies
+    (Windows closes a frozen app; that once happened coming out of sleep).
+    Quit from the menu exits cleanly (code 0) and ends this too."""
+    if getattr(sys, "frozen", False):          # PyInstaller exe
+        cmd = [sys.executable, "--run"]
+    else:
+        cmd = [sys.executable, os.path.abspath(__file__), "--run"]
+    fails = []
+    log("started")
+    while True:
+        t0 = time.time()
+        try:
+            rc = subprocess.call(cmd, creationflags=0x08000000)  # CREATE_NO_WINDOW
+        except OSError as e:
+            log(f"could not start the widget: {e!r}")
+            return
+        if rc == 0:
+            log("quit")
+            return
+        log(f"widget stopped (exit code {rc}) after {int(time.time() - t0)} s; restarting")
+        now = time.time()
+        fails = [t for t in fails if now - t < 600] + [now]
+        time.sleep(60 if len(fails) >= 3 else 5)  # back off if it keeps failing
+
+
 if __name__ == "__main__":
-    if single_instance():   # a second launch quietly does nothing
-        Widget().run()
+    if "--run" in sys.argv:
+        def report(exc, val, tb):
+            import traceback
+            log("error: " + "".join(traceback.format_exception(exc, val, tb)).strip())
+        tk.Tk.report_callback_exception = lambda self, *a: report(*a)
+        try:
+            Widget().run()
+        except Exception:
+            report(*sys.exc_info())
+            sys.exit(1)
+    elif single_instance():   # a second launch quietly does nothing
+        supervise()
